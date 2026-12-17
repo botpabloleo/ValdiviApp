@@ -4,6 +4,24 @@ Plataforma móvil y web para la gestión comunitaria de emergencias, coordinaci�
 
 Reúne una aplicación Android desarrollada con React Native y Expo, una portada pública de descarga y un panel web de administración (backoffice) en React + Vite sincronizados en tiempo real sobre Firebase.
 
+- **Sitio en producción:** [https://valdiviapp.web.app](https://valdiviapp.web.app)
+
+## Capturas del sistema
+
+### Panel web de administración (`/admin`)
+Mapa en vivo de alertas ciudadanas, red de 989 grifos georreferenciados, métricas semanales y control de moderación por roles.
+
+![Panel web de administración ValdiviApp](docs/images/backoffice-dashboard.png)
+
+### Portal público de descarga
+Portada web responsiva con acceso directo al instalador Android (`.apk`) y código QR.
+
+![Portal público de descarga ValdiviApp](docs/images/portal-descarga.png)
+
+## Arquitectura general
+
+![Diagrama de arquitectura de ValdiviApp](docs/images/arquitectura.png)
+
 ## Funcionalidades principales
 
 - **Reportes ciudadanos georreferenciados:** envío de alertas urbanas (incendios, inundaciones, cortes de tránsito y otras contingencias) con validación GPS de proximidad en un radio de 300 m, agrupación automática de reportes duplicados en 200 m mediante la fórmula de Haversine y votación comunitaria en 500 m (ocultamiento automático al acumular 3 votos negativos).
