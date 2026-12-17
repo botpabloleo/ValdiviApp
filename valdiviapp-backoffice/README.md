@@ -1,16 +1,23 @@
-# React + Vite
+# ValdiviApp Backoffice y Portada Web
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Aplicación web en React 19 y Vite 8 que incluye la portada pública de descarga (`/`) y el panel administrativo de moderación, eventos, campañas solidarias, grifos, usuarios y analítica territorial (`/admin`), sincronizados en tiempo real con Cloud Firestore.
 
-Currently, two official plugins are available:
+## Configuración
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+1. Copia el archivo de variables de entorno:
+   ```bash
+   cp .env.example .env
+   ```
+2. Completa tus credenciales de Firebase en `.env`.
+3. Instala las dependencias e inicia el servidor de desarrollo:
+   ```bash
+   npm install
+   npm run dev
+   ```
 
-## React Compiler
+## Scripts disponibles
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+- `npm run dev`: inicia el entorno local con Vite (`http://localhost:5173/` y `/admin`).
+- `npm run lint`: ejecuta el análisis estático con Oxlint.
+- `npm run build`: genera la compilación de producción en `dist/`.
+- `npm run preview`: previsualiza localmente el build de producción.
