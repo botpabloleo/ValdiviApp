@@ -16,7 +16,8 @@ Mapa en vivo de alertas ciudadanas, red de 989 grifos georreferenciados, métric
 ### Portal público de descarga
 Portada web responsiva con acceso directo al instalador Android (`.apk`) y código QR.
 
-![Portal público de descarga ValdiviApp](docs/images/portal-descarga.png)
+<img width="1917" height="913" alt="image" src="https://github.com/user-attachments/assets/c3882056-5310-4bc4-bfb6-4937e08a302a" />
+
 
 ## Arquitectura general
 
