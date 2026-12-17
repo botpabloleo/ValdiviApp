@@ -1,0 +1,50 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && request.auth.token.admin == true;
+    }
+
+    function isImageBelow5MB() {
+      return request.resource.size < 5 * 1024 * 1024 &&
+             request.resource.contentType.matches('image/.*');
+    }
+
+    // ==========================================
+    // 🔒 CREDENCIALES TIB Y BOMBEROS (PRIVADO)
+    // Solo el bombero dueño y administradores pueden acceder
+    // Ningún vecino o usuario público puede ver la credencial o RUT
+    // ==========================================
+    match /credentials/{userId}/{allPaths=**} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow write: if isOwner(userId) && isImageBelow5MB();
+    }
+
+    // ==========================================
+    // 📸 EVIDENCIA DE REPORTES CIUDADANOS (PÚBLICO)
+    // Lectura pública para que aparezca en el mapa
+    // Escritura restringida a usuarios autenticados
+    // ==========================================
+    match /reports/{reportId}/{allPaths=**} {
+      allow read: if true;
+      allow write: if isAuthenticated() && isImageBelow5MB();
+    }
+
+    // ==========================================
+    // 🤝 FOTOS DE ACOPIO Y EVENTOS (PÚBLICO)
+    // ==========================================
+    match /community/{allPaths=**} {
+      allow read: if true;
+      allow write: if isAuthenticated() && isImageBelow5MB();
+    }
+  }
+}

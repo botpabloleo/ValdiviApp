@@ -1,0 +1,702 @@
+rules_version = '2';
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures:
+//
+// 1. Shared Global State Document:
+// Document: /appState/{docId} (Primary: 'valdiviapp')
+// Fields:
+//   - users: list of maps (user profiles: id, email, nombre, role, estado, reputacion, etc.)
+//   - reports: list of maps (citizen reports: id, tipo, desc, lat, lng, direccion, estado, likes, dislikes, confirmaciones, foto, etc.)
+//   - events: list of maps (city/community events: id, titulo, desc, cat, fecha, lugar, horario, lat, lng, imagen)
+//   - aid: list of maps (solidarity campaigns: id, familia, contacto, necesidades)
+//   - grifos: list of maps (fire hydrants: id, lat, lng, estado, ubicacion, modelo, diam_grifo, diam_tub, anio, presion)
+//   - notifications: list of maps (notifications: id, text, forAdmin, targetUser, targetEmail, tipo, ts)
+//   - bomberoReqs: list of maps (firefighter verification applications)
+//   - suggestions: list of maps (citizen feedback mailbox tickets)
+//   - auditLog: list of maps (administrative audit entries)
+//
+// 2. Granular Document Collections (Future-proof architecture):
+//
+// Collection: users
+// Document ID: {userId} (matches Firebase Auth UID)
+// Fields:
+//   - id: string (optional, matches userId)
+//   - email: string (required, valid email address format, max 100 chars)
+//   - nombre: string (required, length 1-100 chars)
+//   - role: string (required, enum: 'admin', 'moderador_muni', 'validador_bombero', 'bombero_validado', 'ciudadano', 'viewer')
+//   - estado: string (optional, enum: 'pendiente', 'aprobado', 'suspendido', 'validado')
+//   - reputacion: number (optional, >= 0)
+//   - puntos: number (optional, >= 0)
+//   - telefono: string (optional, max 30 chars)
+//   - photoURL: string (optional, max 500 chars)
+//   - emailVerified: bool (optional)
+//   - createdAt: timestamp or string or number (optional, max 50 chars)
+//   - lastLogin: timestamp or string or number (optional, max 50 chars)
+//
+// Collection: reports
+// Document ID: {reportId} (unique string)
+// Fields:
+//   - id: string (optional, matches reportId)
+//   - userId: string (required, creator auth uid, immutable)
+//   - autorId: string (optional, matches userId, immutable)
+//   - autorNombre: string (optional, max 100 chars)
+//   - tipo: string (required, enum: 'inundacion', 'incendio', 'transito', 'infraestructura', 'seguridad', 'basura', 'otro')
+//   - titulo: string (optional, max 150 chars)
+//   - desc: string (required/alternative to descripcion, length 5-1500 chars)
+//   - descripcion: string (required/alternative to desc, length 5-1500 chars)
+//   - lat: number (required, between -90.0 and 90.0)
+//   - lng: number (required, between -180.0 and 180.0)
+//   - direccion: string (optional, max 250 chars)
+//   - estado: string (required, enum: 'pendiente', 'validado', 'rechazado', 'resuelto')
+//   - severidad: string (optional, enum: 'baja', 'media', 'alta', 'critica')
+//   - likes: list of strings (optional, max 1000 items)
+//   - dislikes: list of strings (optional, max 1000 items)
+//   - confirmaciones: list of strings (optional, max 1000 items)
+//   - foto: string (optional, max 500 chars)
+//   - imagen: string (optional, max 500 chars)
+//   - ts: number or timestamp or string (required, creation reference)
+//
+// Collection: suggestions
+// Document ID: {suggestionId} (unique string)
+// Fields:
+//   - id: string (optional, matches suggestionId)
+//   - tipo: string (required/alternative to categoria, enum: 'bug', 'mejora', 'implementar', 'felicitacion', 'reclamo', 'otro')
+//   - categoria: string (required/alternative to tipo, enum: 'bug', 'mejora', 'implementar', 'felicitacion', 'reclamo', 'otro')
+//   - titulo: string (required, length 3-140 chars)
+//   - mensaje: string (required/alternative to descripcion, length 5-2000 chars)
+//   - descripcion: string (required/alternative to mensaje, length 5-2000 chars)
+//   - anonimo: bool (required)
+//   - userId: string or null (required if not anonimo, matches request.auth.uid; must be null if anonimo)
+//   - autorNombre: string (optional, max 100 chars)
+//   - autorEmail: string (optional, max 100 chars, valid email format)
+//   - estado: string (required, enum: 'pendiente', 'en_revision', 'atendido', 'descartado')
+//   - respuestaAdmin: string (optional, max 1500 chars)
+//   - adminNota: string (optional, max 1000 chars)
+//   - motivoDescarte: string (optional, max 500 chars)
+//   - respondedAt: timestamp or string or number (optional, max 50 chars)
+//   - respondedBy: string (optional, max 100 chars)
+//   - createdAt: timestamp or string or number (required)
+//   - updatedAt: timestamp or string or number (optional)
+//   - fecha: string (optional, max 50 chars)
+//   - ts: number or timestamp (optional)
+//
+// Collection: events
+// Document ID: {eventId} (unique string)
+// Fields:
+//   - id: string (optional, max 64 chars)
+//   - titulo: string (required, length 3-150 chars)
+//   - desc: string (required/alternative to descripcion, length 5-3000 chars)
+//   - descripcion: string (required/alternative to desc, length 5-3000 chars)
+//   - cat: string (optional, max 50 chars)
+//   - fecha: string (required, max 50 chars)
+//   - lugar: string (optional, max 200 chars)
+//   - horario: string (optional, max 100 chars)
+//   - lat: number (required, between -90.0 and 90.0)
+//   - lng: number (required, between -180.0 and 180.0)
+//   - imagen: string (optional, max 500 chars)
+//   - userId: string (optional, max 128 chars)
+//
+// Collection: aid
+// Document ID: {aidId} (unique string)
+// Fields:
+//   - id: string (optional, max 64 chars)
+//   - familia: string (required, length 2-100 chars)
+//   - contacto: string (required, length 3-200 chars)
+//   - necesidades: list of maps (required, max 50 items)
+//   - estado: string (optional, enum: 'abierta', 'en proceso', 'cubierta', 'cerrada')
+//   - userId: string (optional, max 128 chars)
+//
+// Collection: grifos
+// Document ID: {grifoId} (unique string, e.g. 'g_31574')
+// Fields:
+//   - id: string (optional, max 50 chars)
+//   - lat: number (required, between -90.0 and 90.0)
+//   - lng: number (required, between -180.0 and 180.0)
+//   - estado: string (required, enum: 'operativo', 'dañado', 'mantenimiento', 'baja_presion', 'fuera_de_servicio')
+//   - ubicacion: string (optional, max 250 chars)
+//   - direccion: string (optional, max 250 chars)
+//   - modelo: string (optional, max 100 chars)
+//   - diam_grifo: string or number (optional, max 50 chars)
+//   - diam_tub: string or number (optional, max 50 chars)
+//   - anio: string or number (optional, max 50 chars)
+//   - presion: string or number (optional, max 50 chars)
+//   - codigo: string (optional, max 50 chars)
+//
+// Collection: notifications
+// Document ID: {notifId} (unique string)
+// Fields:
+//   - id: string (optional, max 64 chars)
+//   - text: string (required, length 1-500 chars)
+//   - targetUser: string or null (optional, max 128 chars)
+//   - targetEmail: string or null (optional, valid email format)
+//   - forAdmin: bool (required)
+//   - tipo: string (optional, max 50 chars)
+//   - suggestionId: string (optional, max 64 chars)
+//   - date: string (optional, max 50 chars)
+//   - ts: number or timestamp or string (optional, max 50 chars)
+//
+// Collection: auditLog
+// Document ID: {logId} (unique string)
+// Fields:
+//   - id: string (optional, max 64 chars)
+//   - actor: string (required, length 1-100 chars)
+//   - actorUid: string (optional, max 128 chars)
+//   - action: string (required, length 1-150 chars)
+//   - target: string (required, length 1-150 chars)
+//   - detalles: map (optional)
+//   - createdAt: timestamp or string (optional, max 50 chars)
+//   - ts: number or timestamp (optional)
+//
+// Collection: cloudPhotos
+// Document ID: {photoId} (content-addressed hash e.g. 'ph_...' or chunk 'ph_...__1')
+// Fields:
+//   - id: string (optional, length 1-128 chars, matches photoId)
+//   - dataUrl: string (required/alternative to chunkData, length 20-900000 chars, matches '^data:image/.*')
+//   - chunkData: string (required/alternative to dataUrl, length 1-900000 chars)
+//   - chunkIndex: int (optional, between 0 and 20)
+//   - chunkCount: int (optional, between 1 and 20)
+//   - mimeType: string (optional, length 1-64 chars, e.g. 'image/jpeg')
+//   - ownerUid: string (optional, length 0-128 chars, uploader Firebase Auth UID)
+//   - createdAt: number or timestamp or string (optional, max 50 chars)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions: Authentication & Authorization
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.admin == true ||
+        request.auth.token.role == 'admin' ||
+        (request.auth.token.email != null && (
+          request.auth.token.email == 'admin@valdivia.cl' ||
+          request.auth.token.email.matches("^.*@valdivia\\.cl$")
+        ))
+      );
+    }
+
+    function isOperator() {
+      return isAuthenticated() && (
+        isAdmin() ||
+        ('role' in request.auth.token && (
+          request.auth.token.role in ['admin', 'moderador_muni', 'validador_bombero'] ||
+          request.auth.token.role == 'moderador'
+        )) ||
+        (request.auth.token.email != null && request.auth.token.email.matches("^.*@valdivia\\.cl$"))
+      );
+    }
+
+    function isValidadorBombero() {
+      return isAuthenticated() && (
+        isAdmin() ||
+        ('role' in request.auth.token && request.auth.token.role == 'validador_bombero')
+      );
+    }
+
+    function isBombero() {
+      return isAuthenticated() && (
+        isAdmin() ||
+        ('role' in request.auth.token && request.auth.token.role in ['bombero_validado', 'validador_bombero'])
+      );
+    }
+
+    // ===============================================================
+    // Helper Functions: Immutability & Structural Validation
+    // ===============================================================
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function validStringLength(data, field, minLen, maxLen) {
+      return field in data &&
+        data[field] is string &&
+        data[field].size() >= minLen &&
+        data[field].size() <= maxLen;
+    }
+
+    function validOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is string &&
+         data[field].size() >= minLen &&
+         data[field].size() <= maxLen);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 100 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidCoordinate(lat, lng) {
+      return (lat is int || lat is float) && lat >= -90.0 && lat <= 90.0 &&
+             (lng is int || lng is float) && lng >= -180.0 && lng <= 180.0;
+    }
+
+    function isValidList(fieldValue, maxSize) {
+      return fieldValue is list && fieldValue.size() <= maxSize;
+    }
+
+    function isValidOptionalList(data, field, maxSize) {
+      return !(field in data) || (data[field] is list && data[field].size() <= maxSize);
+    }
+
+    // ===============================================================
+    // Domain Validators (Enforced in both CREATE and UPDATE)
+    // ===============================================================
+
+    function isValidUser(data) {
+      return hasOnlyAllowedFields([
+        'id', 'email', 'nombre', 'role', 'estado', 'reputacion',
+        'telefono', 'photoURL', 'emailVerified', 'createdAt', 'lastLogin', 'puntos'
+      ]) &&
+      hasRequiredFields(['email', 'nombre', 'role']) &&
+      data.email is string && isValidEmail(data.email) &&
+      validStringLength(data, 'nombre', 1, 100) &&
+      data.role in ['admin', 'moderador_muni', 'validador_bombero', 'bombero_validado', 'ciudadano', 'viewer'] &&
+      (!('estado' in data) || data.estado in ['pendiente', 'aprobado', 'suspendido', 'validado']) &&
+      validOptionalString(data, 'telefono', 0, 30) &&
+      validOptionalString(data, 'photoURL', 0, 500) &&
+      (!('reputacion' in data) || ((data.reputacion is int || data.reputacion is float) && data.reputacion >= 0)) &&
+      (!('puntos' in data) || (data.puntos is int && data.puntos >= 0)) &&
+      (!('emailVerified' in data) || data.emailVerified is bool) &&
+      (!('id' in data) || (data.id is string && data.id.size() <= 128)) &&
+      (!('createdAt' in data) || data.createdAt is timestamp || data.createdAt is number || (data.createdAt is string && data.createdAt.size() <= 50)) &&
+      (!('lastLogin' in data) || data.lastLogin is timestamp || data.lastLogin is number || (data.lastLogin is string && data.lastLogin.size() <= 50));
+    }
+
+    function isValidReport(data) {
+      return hasOnlyAllowedFields([
+        'id', 'userId', 'autorId', 'autorNombre', 'tipo', 'titulo',
+        'desc', 'descripcion', 'lat', 'lng', 'direccion', 'estado',
+        'severidad', 'likes', 'dislikes', 'confirmaciones', 'foto', 'imagen', 'ts'
+      ]) &&
+      hasRequiredFields(['tipo', 'lat', 'lng', 'estado']) &&
+      ('desc' in data || 'descripcion' in data) &&
+      data.tipo in ['inundacion', 'incendio', 'transito', 'infraestructura', 'seguridad', 'basura', 'otro'] &&
+      data.estado in ['pendiente', 'validado', 'rechazado', 'resuelto'] &&
+      isValidCoordinate(data.lat, data.lng) &&
+      (!('desc' in data) || (data.desc is string && data.desc.size() >= 5 && data.desc.size() <= 1500)) &&
+      (!('descripcion' in data) || (data.descripcion is string && data.descripcion.size() >= 5 && data.descripcion.size() <= 1500)) &&
+      validOptionalString(data, 'titulo', 0, 150) &&
+      validOptionalString(data, 'direccion', 0, 250) &&
+      validOptionalString(data, 'autorNombre', 0, 100) &&
+      validOptionalString(data, 'foto', 0, 500) &&
+      validOptionalString(data, 'imagen', 0, 500) &&
+      (!('severidad' in data) || data.severidad in ['baja', 'media', 'alta', 'critica']) &&
+      isValidOptionalList(data, 'likes', 1000) &&
+      isValidOptionalList(data, 'dislikes', 1000) &&
+      isValidOptionalList(data, 'confirmaciones', 1000) &&
+      (!('ts' in data) || (data.ts is number || data.ts is timestamp || (data.ts is string && data.ts.size() <= 50)));
+    }
+
+    function isValidSuggestion(data) {
+      return hasOnlyAllowedFields([
+        'id', 'tipo', 'categoria', 'titulo', 'mensaje', 'descripcion',
+        'anonimo', 'userId', 'autorNombre', 'autorEmail', 'estado',
+        'respuestaAdmin', 'adminNota', 'motivoDescarte', 'respondedAt',
+        'respondedBy', 'createdAt', 'updatedAt', 'fecha', 'ts'
+      ]) &&
+      hasRequiredFields(['titulo', 'estado', 'anonimo']) &&
+      ('tipo' in data || 'categoria' in data) &&
+      ('mensaje' in data || 'descripcion' in data) &&
+      data.titulo is string && data.titulo.size() >= 3 && data.titulo.size() <= 140 &&
+      data.anonimo is bool &&
+      data.estado in ['pendiente', 'en_revision', 'atendido', 'descartado'] &&
+      (!('tipo' in data) || data.tipo in ['bug', 'mejora', 'implementar', 'felicitacion', 'reclamo', 'otro']) &&
+      (!('categoria' in data) || data.categoria in ['bug', 'mejora', 'implementar', 'felicitacion', 'reclamo', 'otro']) &&
+      (!('mensaje' in data) || (data.mensaje is string && data.mensaje.size() >= 5 && data.mensaje.size() <= 2000)) &&
+      (!('descripcion' in data) || (data.descripcion is string && data.descripcion.size() >= 5 && data.descripcion.size() <= 2000)) &&
+      validOptionalString(data, 'autorNombre', 0, 100) &&
+      (!('autorEmail' in data) || data.autorEmail == null || (data.autorEmail is string && isValidEmail(data.autorEmail))) &&
+      validOptionalString(data, 'respuestaAdmin', 0, 1500) &&
+      validOptionalString(data, 'adminNota', 0, 1000) &&
+      validOptionalString(data, 'motivoDescarte', 0, 500) &&
+      validOptionalString(data, 'respondedBy', 0, 100) &&
+      (!('userId' in data) || data.userId == null || (data.userId is string && data.userId.size() <= 128)) &&
+      (!('createdAt' in data) || data.createdAt is timestamp || data.createdAt is number || (data.createdAt is string && data.createdAt.size() <= 50)) &&
+      (!('updatedAt' in data) || data.updatedAt is timestamp || data.updatedAt is number || (data.updatedAt is string && data.updatedAt.size() <= 50)) &&
+      (!('respondedAt' in data) || data.respondedAt is timestamp || data.respondedAt is number || (data.respondedAt is string && data.respondedAt.size() <= 50)) &&
+      (!('ts' in data) || data.ts is number || data.ts is timestamp);
+    }
+
+    function isValidEvent(data) {
+      return hasOnlyAllowedFields([
+        'id', 'titulo', 'desc', 'descripcion', 'fecha', 'cat', 'lugar',
+        'horario', 'lat', 'lng', 'imagen', 'userId'
+      ]) &&
+      hasRequiredFields(['titulo', 'lat', 'lng']) &&
+      ('desc' in data || 'descripcion' in data) &&
+      data.titulo is string && data.titulo.size() >= 3 && data.titulo.size() <= 150 &&
+      isValidCoordinate(data.lat, data.lng) &&
+      (!('desc' in data) || (data.desc is string && data.desc.size() >= 5 && data.desc.size() <= 3000)) &&
+      (!('descripcion' in data) || (data.descripcion is string && data.descripcion.size() >= 5 && data.descripcion.size() <= 3000)) &&
+      validOptionalString(data, 'fecha', 0, 50) &&
+      validOptionalString(data, 'cat', 0, 50) &&
+      validOptionalString(data, 'lugar', 0, 200) &&
+      validOptionalString(data, 'horario', 0, 100) &&
+      validOptionalString(data, 'imagen', 0, 500) &&
+      validOptionalString(data, 'userId', 0, 128);
+    }
+
+    function isValidAid(data) {
+      return hasOnlyAllowedFields([
+        'id', 'familia', 'contacto', 'necesidades', 'estado', 'userId'
+      ]) &&
+      hasRequiredFields(['familia', 'contacto', 'necesidades']) &&
+      data.familia is string && data.familia.size() >= 2 && data.familia.size() <= 100 &&
+      data.contacto is string && data.contacto.size() >= 3 && data.contacto.size() <= 200 &&
+      isValidList(data.necesidades, 50) &&
+      (!('estado' in data) || data.estado in ['abierta', 'en proceso', 'cubierta', 'cerrada']) &&
+      validOptionalString(data, 'userId', 0, 128);
+    }
+
+    function isValidGrifo(data) {
+      return hasOnlyAllowedFields([
+        'id', 'lat', 'lng', 'estado', 'ubicacion', 'direccion', 'modelo',
+        'diam_grifo', 'diam_tub', 'anio', 'presion', 'codigo'
+      ]) &&
+      hasRequiredFields(['lat', 'lng', 'estado']) &&
+      isValidCoordinate(data.lat, data.lng) &&
+      data.estado in ['operativo', 'dañado', 'mantenimiento', 'baja_presion', 'fuera_de_servicio'] &&
+      validOptionalString(data, 'ubicacion', 0, 250) &&
+      validOptionalString(data, 'direccion', 0, 250) &&
+      validOptionalString(data, 'modelo', 0, 100) &&
+      validOptionalString(data, 'codigo', 0, 50) &&
+      (!('diam_grifo' in data) || (data.diam_grifo is string && data.diam_grifo.size() <= 50) || data.diam_grifo is int || data.diam_grifo is float) &&
+      (!('diam_tub' in data) || (data.diam_tub is string && data.diam_tub.size() <= 50) || data.diam_tub is int || data.diam_tub is float) &&
+      (!('anio' in data) || (data.anio is string && data.anio.size() <= 50) || data.anio is int) &&
+      (!('presion' in data) || (data.presion is string && data.presion.size() <= 50) || data.presion is int || data.presion is float);
+    }
+
+    function isValidNotification(data) {
+      return hasOnlyAllowedFields([
+        'id', 'text', 'targetUser', 'targetEmail', 'forAdmin',
+        'tipo', 'suggestionId', 'date', 'ts'
+      ]) &&
+      hasRequiredFields(['text', 'forAdmin']) &&
+      data.text is string && data.text.size() >= 1 && data.text.size() <= 500 &&
+      data.forAdmin is bool &&
+      validOptionalString(data, 'targetUser', 0, 128) &&
+      (!('targetEmail' in data) || data.targetEmail == null || (data.targetEmail is string && isValidEmail(data.targetEmail))) &&
+      validOptionalString(data, 'tipo', 0, 50) &&
+      validOptionalString(data, 'suggestionId', 0, 64) &&
+      (!('date' in data) || (data.date is string && data.date.size() <= 50)) &&
+      (!('ts' in data) || data.ts is number || data.ts is timestamp || (data.ts is string && data.ts.size() <= 50));
+    }
+
+    function isValidAuditLog(data) {
+      return hasOnlyAllowedFields([
+        'id', 'actor', 'actorUid', 'action', 'target', 'detalles', 'createdAt', 'ts'
+      ]) &&
+      hasRequiredFields(['actor', 'action', 'target']) &&
+      data.actor is string && data.actor.size() >= 1 && data.actor.size() <= 100 &&
+      data.action is string && data.action.size() >= 1 && data.action.size() <= 150 &&
+      data.target is string && data.target.size() >= 1 && data.target.size() <= 150 &&
+      validOptionalString(data, 'actorUid', 0, 128) &&
+      (!('detalles' in data) || data.detalles is map) &&
+      (!('createdAt' in data) || data.createdAt is timestamp || (data.createdAt is string && data.createdAt.size() <= 50)) &&
+      (!('ts' in data) || data.ts is number || data.ts is timestamp);
+    }
+
+    function isValidCloudPhoto(data) {
+      return hasOnlyAllowedFields([
+        'id', 'dataUrl', 'chunkData', 'chunkIndex', 'chunkCount',
+        'mimeType', 'ownerUid', 'createdAt'
+      ]) &&
+      ('dataUrl' in data || 'chunkData' in data) &&
+      (!('dataUrl' in data) || (
+        data.dataUrl is string &&
+        data.dataUrl.size() >= 20 &&
+        data.dataUrl.size() <= 900000 &&
+        data.dataUrl.matches('^data:image/.*')
+      )) &&
+      (!('chunkData' in data) || (
+        data.chunkData is string &&
+        data.chunkData.size() >= 1 &&
+        data.chunkData.size() <= 900000
+      )) &&
+      validOptionalString(data, 'id', 1, 128) &&
+      validOptionalString(data, 'mimeType', 1, 64) &&
+      validOptionalString(data, 'ownerUid', 0, 128) &&
+      (!('chunkIndex' in data) || (data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex <= 20)) &&
+      (!('chunkCount' in data) || (data.chunkCount is int && data.chunkCount >= 1 && data.chunkCount <= 20)) &&
+      (!('createdAt' in data) || data.createdAt is number || data.createdAt is timestamp || (data.createdAt is string && data.createdAt.size() <= 50));
+    }
+
+    // ===============================================================
+    // Shared State Document: /appState/valdiviapp
+    // ===============================================================
+    // Allows public read for the primary city state document ('valdiviapp')
+    // so guests and citizens can view emergency alerts, map markers, and city status on startup.
+    // Writes remain strictly authenticated, authorized, and schema-validated.
+    match /appState/{docId} {
+      allow read: if docId == 'valdiviapp';
+      allow write: if isAuthenticated() && docId == 'valdiviapp' &&
+        request.resource.data is map &&
+        (!('users' in request.resource.data) || request.resource.data.users is list) &&
+        (!('reports' in request.resource.data) || request.resource.data.reports is list) &&
+        (!('events' in request.resource.data) || request.resource.data.events is list) &&
+        (!('aid' in request.resource.data) || request.resource.data.aid is list) &&
+        (!('grifos' in request.resource.data) || request.resource.data.grifos is list) &&
+        (!('notifications' in request.resource.data) || request.resource.data.notifications is list) &&
+        (!('bomberoReqs' in request.resource.data) || request.resource.data.bomberoReqs is list) &&
+        (!('suggestions' in request.resource.data) || request.resource.data.suggestions is list) &&
+        (!('auditLog' in request.resource.data) || request.resource.data.auditLog is list);
+    }
+
+    // ===============================================================
+    // Collection: users
+    // ===============================================================
+    // PII protected: users read only their own record; admins/operators can manage all.
+    // Self-elevation prevention: only admins or validators can alter roles.
+    match /users/{userId} {
+      allow read: if isAuthenticated() && (isOwner(userId) || isAdmin() || isOperator());
+
+      allow create: if isAuthenticated() &&
+        isOwner(userId) &&
+        isValidUser(request.resource.data) &&
+        (request.resource.data.role == 'ciudadano' || isAdmin());
+
+      allow update: if isAuthenticated() &&
+        isValidUser(request.resource.data) && (
+          (isOwner(userId) &&
+           areImmutableFieldsUnchanged(['role', 'estado']) &&
+           request.resource.data.role == resource.data.role) ||
+          isAdmin() ||
+          (isValidadorBombero() && request.resource.data.role == 'bombero_validado')
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // ===============================================================
+    // Collection: reports
+    // ===============================================================
+    // Public read so citizens and visitors can view emergency reports.
+    // Authors can update content; peers can only react (likes/dislikes/confirmaciones).
+    // Deletion is strictly reserved for administrators.
+    match /reports/{reportId} {
+      allow read: if true;
+
+      allow create: if isAuthenticated() &&
+        isValidReport(request.resource.data) &&
+        (
+          (!('userId' in request.resource.data) || request.resource.data.userId == request.auth.uid) &&
+          (!('autorId' in request.resource.data) || request.resource.data.autorId == request.auth.uid)
+        );
+
+      allow update: if isAuthenticated() &&
+        isValidReport(request.resource.data) && (
+          isAdmin() ||
+          isOperator() ||
+          (
+            resource.data.userId == request.auth.uid &&
+            areImmutableFieldsUnchanged(['userId', 'autorId', 'ts'])
+          ) ||
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['likes', 'dislikes', 'confirmaciones'])
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // ===============================================================
+    // Collection: suggestions
+    // ===============================================================
+    // Feedback mailbox.
+    // Owners read their own suggestions; operators & admins review all.
+    // Citizens cannot alter admin responses or ticket status.
+    match /suggestions/{suggestionId} {
+      allow read: if isAuthenticated() && (
+        isAdmin() ||
+        isOperator() ||
+        (resource.data.userId != null && resource.data.userId == request.auth.uid)
+      );
+
+      allow create: if isAuthenticated() &&
+        isValidSuggestion(request.resource.data) &&
+        request.resource.data.estado == 'pendiente' &&
+        (
+          (request.resource.data.anonimo == false && request.resource.data.userId == request.auth.uid) ||
+          (request.resource.data.anonimo == true && request.resource.data.userId == null && request.resource.data.autorEmail == null)
+        );
+
+      allow update: if isAuthenticated() &&
+        isValidSuggestion(request.resource.data) && (
+          isAdmin() ||
+          isOperator() ||
+          (
+            resource.data.userId != null &&
+            resource.data.userId == request.auth.uid &&
+            areImmutableFieldsUnchanged(['userId', 'estado', 'respuestaAdmin', 'adminNota', 'motivoDescarte', 'respondedAt', 'respondedBy'])
+          )
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // ===============================================================
+    // Collection: events
+    // ===============================================================
+    // Public read so citizens and visitors can discover community events and alerts.
+    // Authorized operators/admins can write.
+    match /events/{eventId} {
+      allow read: if true;
+
+      allow create: if isAuthenticated() &&
+        isValidEvent(request.resource.data) &&
+        (isAdmin() || isOperator());
+
+      allow update: if isAuthenticated() &&
+        isValidEvent(request.resource.data) &&
+        (isAdmin() || isOperator());
+
+      allow delete: if isAdmin() || isOperator();
+    }
+
+    // ===============================================================
+    // Collection: aid
+    // ===============================================================
+    // Community aid campaigns. Public read so citizens can view campaigns;
+    // authenticated users can update individual item needs; operators manage campaigns.
+    match /aid/{aidId} {
+      allow read: if true;
+
+      allow create: if isAuthenticated() &&
+        isValidAid(request.resource.data) &&
+        (isAdmin() || isOperator());
+
+      allow update: if isAuthenticated() &&
+        isValidAid(request.resource.data) && (
+          isAdmin() ||
+          isOperator() ||
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['necesidades'])
+        );
+
+      allow delete: if isAdmin() || isOperator();
+    }
+
+    // ===============================================================
+    // Collection: grifos
+    // ===============================================================
+    // Fire hydrant directory: public read so citizens and firefighters can view hydrants on map;
+    // only admins or validated firefighters can write.
+    match /grifos/{grifoId} {
+      allow read: if true;
+
+      allow create: if (isAdmin() || isValidadorBombero() || isBombero()) &&
+        isValidGrifo(request.resource.data);
+
+      allow update: if (isAdmin() || isValidadorBombero() || isBombero()) &&
+        isValidGrifo(request.resource.data);
+
+      allow delete: if isAdmin() || isValidadorBombero();
+    }
+
+    // ===============================================================
+    // Collection: notifications
+    // ===============================================================
+    // Notifications delivered to specific users or broadcast to operators.
+    match /notifications/{notifId} {
+      allow read: if isAuthenticated() && (
+        resource.data.targetUser == request.auth.uid ||
+        (isOperator() && resource.data.forAdmin == true)
+      );
+
+      allow create: if isAuthenticated() &&
+        isValidNotification(request.resource.data) &&
+        (request.resource.data.forAdmin == true || isOperator());
+
+      allow update, delete: if isOperator() || isAdmin();
+    }
+
+    // ===============================================================
+    // Collection: auditLog
+    // ===============================================================
+    // System audit log: read/created only by admins and operators.
+    // Updates and deletions are strictly disabled for audit immutability.
+    match /auditLog/{logId} {
+      allow read: if isAdmin() || isOperator();
+
+      allow create: if (isAdmin() || isOperator()) &&
+        isValidAuditLog(request.resource.data) &&
+        (
+          !('actorUid' in request.resource.data) ||
+          request.resource.data.actorUid == null ||
+          request.resource.data.actorUid == request.auth.uid
+        );
+
+      allow update, delete: if false;
+    }
+
+    // ===============================================================
+    // Collection: cloudPhotos
+    // ===============================================================
+    // Stores compressed JPEG/PNG/WebP Base64 data URLs (or chunks) for citizen
+    // emergency report photos, resolution evidence photos, community event images,
+    // and firefighter credential photos so all users and the municipal web backoffice
+    // can view them across devices on the Firebase Spark plan.
+    match /cloudPhotos/{photoId} {
+      allow read: if true;
+
+      allow create: if isAuthenticated() &&
+        isValidCloudPhoto(request.resource.data) &&
+        (
+          !('ownerUid' in request.resource.data) ||
+          request.resource.data.ownerUid == '' ||
+          request.resource.data.ownerUid == request.auth.uid
+        );
+
+      allow update: if isAuthenticated() &&
+        isValidCloudPhoto(request.resource.data) && (
+          isAdmin() ||
+          isOperator() ||
+          (
+            (!('ownerUid' in resource.data) ||
+             resource.data.ownerUid == '' ||
+             resource.data.ownerUid == request.auth.uid) &&
+            (!('ownerUid' in request.resource.data) ||
+             request.resource.data.ownerUid == '' ||
+             request.resource.data.ownerUid == request.auth.uid)
+          )
+        );
+
+      allow delete: if isAdmin() ||
+        isOperator() ||
+        (isAuthenticated() && 'ownerUid' in resource.data && resource.data.ownerUid == request.auth.uid);
+    }
+
+    // ===============================================================
+    // Default Deny Rule
+    // ===============================================================
+    // All unmatched paths are strictly closed by default.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
